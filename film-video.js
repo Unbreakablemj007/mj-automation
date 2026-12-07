@@ -4,7 +4,10 @@
    only a small window around the playhead is decoded into ImageBitmaps at any time.
    The clip has 497 frames; KEEP lists the ones shipped, picked so each step between them changes the picture by
    about the same amount (dense in the fast opening, sparse in the still ending). Between two kept frames the
-   player blends them, so the motion stays fluid at roughly half the download. */
+   player blends them, so the motion stays fluid at roughly half the download.
+   The ending: once the clip settles, the camera pulls back across a wider picture of the same room (film-end.webp:
+   the clip's last frame painted out in code to the whole desk, its front edge and the dark room around it), so the
+   finished work is seen from a distance: a clean desk, the mug, and the laptop running the business. */
 window.__holdReady=true;
 const VFILM=(function(){
  const sec=document.getElementById('film'),cv=document.getElementById('film-canvas');
@@ -50,7 +53,7 @@ const VFILM=(function(){
  function decode(i){pending.add(i);inflight++;
   createImageBitmap(blobs[i]).then(b=>{
    if(Math.abs(i-want)>WIN+4&&i!==M-1){b.close();return}
-   bmps.set(i,b);if(onFrame)onFrame(i);if(i===want||i===want+1||!bmps.has(want))paint()})
+   bmps.set(i,b);if(i===M-1)idle(prepSoft);if(onFrame)onFrame(i);if(i===want||i===want+1||!bmps.has(want))paint()})
   .catch(()=>{}).finally(()=>{pending.delete(i);inflight--;pump()})}
  function pump(){for(let d=0;d<=WIN&&inflight<MAXDEC;d++)for(const i of d?[want+d,want-d]:[want]){
   if(inflight>=MAXDEC)return;if(i>=0&&i<M&&blobs[i]&&!bmps.has(i)&&!pending.has(i))decode(i)}}
@@ -77,38 +80,75 @@ const VFILM=(function(){
   const u=seg(k,DASH_IN+3,DASH_FULL);
   parts.forEach((el,i)=>{const o=cl(u*5-i);put(el,'opacity',o.toFixed(3));put(el,'transform',`translateY(${((1-eo(o))*14).toFixed(1)}px)`)})}
 
+ /* the ending's wide picture: the frame sits inside it at (l,t), in frame widths/heights; r/b are the margins
+    on the other sides. Loaded once and kept; until it arrives the frame simply steps back into the dark. */
+ const PL={l:.8,r:.35,t:.5,b:.8},P0=.85,P1=.99,AX=.72,AY=.485;   // AX,AY: the laptop screen's centre
+ let plate=null,lastSoft=null,softOf=null;
+ function loadPlate(){fetch('film-end.webp').then(r=>r.ok?r.blob():Promise.reject()).then(b=>createImageBitmap(b))
+  .then(b=>{plate=b;ctx.drawImage(b,0,0,1,1);paint()}).catch(()=>{})}   // drawn once at once, so its first real use never stalls a frame
+ const idle=f=>(window.requestIdleCallback||setTimeout)(f);
+ function prepSoft(){const b=bmps.get(M-1);if(b&&softOf!==b)createImageBitmap(soften(b)).then(s=>{if(bmps.get(M-1)!==b){s.close();return}
+  if(lastSoft)lastSoft.close();lastSoft=s;softOf=b;ctx.drawImage(s,0,0,1,1);paint()}).catch(()=>{})}
+ // the last frame with softened edges, so its crisp pixels hand over to the wider picture without a visible line
+ function soften(b){const c=document.createElement('canvas');c.width=b.width;c.height=b.height;const g=c.getContext('2d');
+  g.drawImage(b,0,0);g.globalCompositeOperation='destination-out';const fx=b.width*.035,fy=b.height*.05;
+  const band=(x0,y0,x1,y1,rx,ry,rw,rh)=>{const l=g.createLinearGradient(x0,y0,x1,y1);l.addColorStop(0,'#000');l.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=l;g.fillRect(rx,ry,rw,rh)};
+  band(0,0,fx,0,0,0,fx,b.height);band(b.width,0,b.width-fx,0,b.width-fx,0,fx,b.height);
+  band(0,0,0,fy,0,0,b.width,fy);band(0,b.height,0,b.height-fy,0,b.height-fy,b.width,fy);return c}
+ // the wider picture is drawn only around the frame (its soft border included), never under its opaque middle
+ function ROOM(px,py,pw,ph,fx,fy,fw,fh){const k=plate.width/pw,ix=fx+fw*.035,iy=fy+fh*.05,iw=fw*.93,ih=fh*.9;
+  const part=(x0,y0,x1,y1)=>{x0=Math.max(x0,0,px);y0=Math.max(y0,0,py);x1=Math.min(x1,W,px+pw);y1=Math.min(y1,H,py+ph);
+   if(x1-x0>.5&&y1-y0>.5)ctx.drawImage(plate,(x0-px)*k,(y0-py)*k,(x1-x0)*k,(y1-y0)*k,x0,y0,x1-x0,y1-y0)};
+  part(0,0,W,iy);part(0,iy+ih,W,H);part(0,iy,ix,iy+ih);part(ix+iw,iy,W,iy+ih)}
+ // slow to leave, quicker through the middle, a long settle at the end
+ const pull=v=>v<=0?0:v>=1?1:Math.pow(sm(v),.7);
+
  /* drawing */
- let W=0,H=0,dpr=1,mobile=false,p=0,cur=0,target=0,raf=0,textEdge=0,secTop=0,span=0,lastT=0;
+ let W=0,H=0,dpr=1,mobile=false,p=0,cur=0,target=0,raf=0,textEdge=0,textTop=0,secTop=0,span=0,lastT=0;
  const BG='#08121a',SX=[.515,.92],SY=[.26,.71];  // where the screen sits in the clip's last frame
  const bf=sec.querySelector('.bf');
  function layout(){dpr=Math.min(devicePixelRatio||1,2);W=stage.clientWidth;H=stage.clientHeight;mobile=W<=760;
   cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);cv.style.width=W+'px';cv.style.height=H+'px';
   // the finale's text block: the screen settles in the space beside it
   const r=bf.getBoundingClientRect(),rtl=document.documentElement.dir==='rtl';textEdge=rtl?r.left:r.right;
+  textTop=r.top-stage.getBoundingClientRect().top;
   // measured once here; scrolling then needs only scrollY
   secTop=sec.getBoundingClientRect().top+scrollY;span=sec.offsetHeight-stage.offsetHeight}
  function paint(){
-  const k=nearest(want),img=bmps.get(k);ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=BG;ctx.fillRect(0,0,W,H);if(!img)return;
-  const rtl=document.documentElement.dir==='rtl',fin=sm(seg(p,.8,.93));  // the screen is aside before the headline arrives
-  let w,h,x,y;
+  const k=nearest(want);let img=bmps.get(k);ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle=BG;ctx.fillRect(0,0,W,H);if(!img)return;
+  const rtl=document.documentElement.dir==='rtl',q=Math.min(p,P0),ax=rtl?1-AX:AX;
+  let w,h,x,y,w1,x1,y1;
   if(mobile){ // the picture sits in the upper part of the screen; captions get the lower part
-   h=H*.6+(Math.min(H*.5,W)-H*.6)*sm(seg(p,.6,.9));w=h*16/9;const fx=.45+(((SX[0]+SX[1])/2)-.45)*sm(seg(p,.25,.8)),f=rtl?1-fx:fx;
-   x=W/2-w*f;y=H*.28-h/2-fin*H*.03}
-  else{ // cover, then in the finale step back so the screen sits beside the headline, never under it
-   const s0=Math.max(W/1280,H/720),L=rtl?32:textEdge+32,R=rtl?textEdge-32:W-32;
-   const s1=Math.max(s0*.45,Math.min(s0*.85,(R-L)/((SX[1]-SX[0])*1280))),cf=(SX[0]+SX[1])/2;
-   const x1=(L+R)/2-(rtl?1-cf:cf)*1280*s1,y1=H*.5-(SY[0]+SY[1])/2*720*s1;
-   const s=s0+(s1-s0)*fin;w=1280*s;h=720*s;x=(W-1280*s0)/2*(1-fin)+x1*fin;y=(H-720*s0)/2*(1-fin)+y1*fin}
+   h=H*.6+(Math.min(H*.5,W)-H*.6)*sm(seg(q,.6,.9));w=h*16/9;const fx=.45+(((SX[0]+SX[1])/2)-.45)*sm(seg(q,.25,.8)),f=rtl?1-fx:fx;
+   x=W/2-w*f;y=H*.28-h/2;
+   // far shot: the mug and the laptop across the width, the desk's front edge just above the headline
+   w1=Math.min((W-20)/.78,w);x1=W/2-(rtl?.44:.56)*w1;y1=Math.max(72-.2*w1*9/16,textTop-20-1.17*w1*9/16)}
+  else{ // cover while the clip plays
+   const s0=Math.max(W/1280,H/720);w=1280*s0;h=720*s0;x=(W-w)/2;y=(H-h)/2;
+   // far shot: the mug and the laptop together in the space beside the headline, the desk's front edge low in the frame
+   const L=rtl?32:textEdge+32,R=rtl?textEdge-32:W-32;
+   w1=Math.max(w*.42,Math.min(w*.62,(R-L)/.76));x1=(L+R)/2-(rtl?.44:.56)*w1;y1=H*.84-1.17*w1*9/16;
+   x1=rtl?Math.max(x1,L-.065*w1):Math.min(x1,R-.935*w1)}   // a narrow window keeps the whole laptop in view
+  // the camera pulls back: the laptop screen's centre travels straight to its place while the view widens evenly
+  const u=pull(seg(p,P0,P1));
+  if(u>0){const a0x=x+ax*w,a0y=y+AY*h,a1x=x1+ax*w1,a1y=y1+AY*w1*9/16;
+   w=w*Math.pow(w1/w,u);h=w*9/16;x=a0x+(a1x-a0x)*u-ax*w;y=a0y+(a1y-a0y)*u-AY*h}
+  const room=plate&&u>0?(mobile?sm(cl(u*4)):1):0;   // on phones the room fades in around the picture as the camera leaves it
   ctx.save();if(rtl){ctx.translate(W,0);ctx.scale(-1,1)}
+  if(room){const pw=w*(1+PL.l+PL.r),ph=h*(1+PL.t+PL.b),px=x-(rtl?PL.r:PL.l)*w,py=y-PL.t*h;
+   ctx.globalAlpha=room;ROOM(rtl?W-px-pw:px,py,pw,ph,rtl?W-x-w:x,y,w,h);ctx.globalAlpha=1;
+   if(k===M-1&&mix<.02&&softOf===img&&lastSoft)img=lastSoft}
   ctx.drawImage(img,rtl?W-x-w:x,y,w,h);
   const nx=k===want&&mix>.02?bmps.get(want+1):null;if(nx){ctx.globalAlpha=mix;ctx.drawImage(nx,rtl?W-x-w:x,y,w,h);ctx.globalAlpha=1}
   ctx.restore();
   placeDash(k===want?Math.round(fpos):KEEP[k],x,y,w,h,rtl);
-  // in the finale, settle the room behind the headline (the mug sits there) so nothing competes with the words
+  // in the finale, settle the room behind the headline (the lamp sits there) so nothing competes with the words
+  const fin=sm(seg(p,.84,.95));
   if(!mobile&&fin>0){const e=rtl?W-textEdge:textEdge,g=ctx.createLinearGradient(rtl?W:0,0,rtl?W-e-160:e+160,0);
    g.addColorStop(0,`rgba(8,18,26,${(.85*fin).toFixed(3)})`);g.addColorStop(e/(e+160),`rgba(8,18,26,${(.7*fin).toFixed(3)})`);g.addColorStop(1,'rgba(8,18,26,0)');
    ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
-  // feather any picture edge that lands inside the stage
+  // feather any picture edge that lands inside the stage (fades away as the wider room takes over)
+  if(room>=1)return;ctx.globalAlpha=1-room;
   const F=Math.min(140,w*.12);
   const edge=(x0,y0,x1,y1,rx,ry,rw,rh)=>{const g=ctx.createLinearGradient(x0,y0,x1,y1);g.addColorStop(0,BG);g.addColorStop(1,'rgba(8,18,26,0)');ctx.fillStyle=g;ctx.fillRect(rx,ry,rw,rh)};
   if(x>-F)edge(x,0,x+F,0,x-1,0,F+1,H);
@@ -117,6 +157,7 @@ const VFILM=(function(){
   if(y+h<H+F)edge(0,y+h,0,y+h-F,0,y+h-F,W,F+1);
   if(x>0)ctx.fillStyle=BG,ctx.fillRect(0,0,x,H);if(x+w<W)ctx.fillStyle=BG,ctx.fillRect(x+w,0,W-x-w,H);
   if(y>0)ctx.fillStyle=BG,ctx.fillRect(0,0,W,y);if(y+h<H)ctx.fillStyle=BG,ctx.fillRect(0,y+h,W,H-y-h);
+  ctx.globalAlpha=1;
  }
  /* captions: each line rises out of its mask in turn as the beat arrives (scroll-linked, eased out); the beat
     holds fully readable, then leaves as one piece, faster than it came */
@@ -150,6 +191,7 @@ const VFILM=(function(){
  // 1080p frames where the picture is drawn wide on a large screen; phones keep the lighter 1280 set
  if(HAS_HD&&!mobile&&Math.max(W/1280,H/720)*1280*dpr>1500&&!(navigator.connection&&navigator.connection.saveData))DIR='frames-hd';
  if(still)fetchAll([M-1]);else fetchAll(order);
+ loadPlate();
  // screenshots wait until the frame for the current scroll position is on the canvas
  // opening: once the first frame is on the canvas the picture settles in and the first caption rises.
  // Skipped for reduced motion and for the ?jump screenshot contract; never waits more than 1.5 s.
