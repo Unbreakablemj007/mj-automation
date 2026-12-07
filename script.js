@@ -246,7 +246,7 @@ document.querySelectorAll('.case').forEach(c=>{
 let lenis=null;
 const JUMP=new URLSearchParams(location.search).get('jump');
 if(!still&&JUMP===null&&window.Lenis&&matchMedia('(pointer:fine)').matches){
- lenis=new Lenis({lerp:.1,smoothWheel:true});
+ lenis=new Lenis(Object.assign({lerp:.1,smoothWheel:true},window.LENIS_OPTS||{}));
  (function raf(t){lenis.raf(t);requestAnimationFrame(raf)})(performance.now());
  document.querySelectorAll('a[href^="#"]').forEach(a=>a.addEventListener('click',e=>{const id=a.getAttribute('href');
   if(id.length<2)return;const el=document.querySelector(id);if(!el)return;e.preventDefault();lenis.scrollTo(id==='#top'?0:el,{offset:-70})}));
